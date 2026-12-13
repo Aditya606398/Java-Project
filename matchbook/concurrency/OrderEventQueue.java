@@ -9,6 +9,9 @@ public class OrderEventQueue {
     private boolean stopped;
 
     public OrderEventQueue(int capacity) {
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("Queue capacity must be positive.");
+        }
         this.capacity = capacity;
         this.events = new LinkedList<>();
         this.stopped = false;

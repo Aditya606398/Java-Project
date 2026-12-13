@@ -6,8 +6,7 @@ import java.util.concurrent.CountDownLatch;
 public class OrderEvent {
     public enum EventType {
         PLACE,
-        CANCEL,
-        STOP
+        CANCEL
     }
 
     private final EventType type;
