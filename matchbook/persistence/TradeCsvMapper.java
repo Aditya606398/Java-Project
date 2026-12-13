@@ -52,6 +52,9 @@ public final class TradeCsvMapper implements CsvMapper<Trade> {
             if (v.length == 8) {
                 stockId = Integer.parseInt(v[4].trim());
             }
+            if (stockId <= 0) {
+                throw new IllegalArgumentException("Stock ID must be positive");
+            }
             return new Trade(v[0], v[1], v[2], stockId, v[3], pricePaise, quantity, timestamp);
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid numeric value in trade CSV row", ex);
@@ -70,26 +73,46 @@ public final class TradeCsvMapper implements CsvMapper<Trade> {
         java.util.List<String> values = new java.util.ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean quoted = false;
+        boolean quoteClosed = false;
+
         for (int i = 0; i < row.length(); i++) {
-            char c = row.charAt(i);
+            char character = row.charAt(i);
             if (quoted) {
-                if (c == '"' && i + 1 < row.length() && row.charAt(i + 1) == '"') {
-                    current.append('"'); i++;
-                } else if (c == '"') {
+                if (character == '"' && i + 1 < row.length() && row.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else if (character == '"') {
                     quoted = false;
+                    quoteClosed = true;
                 } else {
-                    current.append(c);
+                    current.append(character);
                 }
-            } else if (c == '"') {
-                if (current.length() != 0) throw new IllegalArgumentException("Unexpected quote in CSV row");
+                continue;
+            }
+
+            if (quoteClosed) {
+                if (character != ',') {
+                    throw new IllegalArgumentException("Unexpected text after a quoted CSV field");
+                }
+                values.add(current.toString());
+                current.setLength(0);
+                quoteClosed = false;
+            } else if (character == '"') {
+                if (current.length() != 0) {
+                    throw new IllegalArgumentException("Unexpected quote in CSV row");
+                }
                 quoted = true;
-            } else if (c == ',') {
-                values.add(current.toString()); current.setLength(0);
+            } else if (character == ',') {
+                values.add(current.toString());
+                current.setLength(0);
             } else {
-                current.append(c);
+                current.append(character);
             }
         }
-        if (quoted) throw new IllegalArgumentException("Unclosed quoted CSV field");
+
+        if (quoted) {
+            throw new IllegalArgumentException("Unclosed quoted CSV field");
+        }
         values.add(current.toString());
         return values.toArray(String[]::new);
     }
