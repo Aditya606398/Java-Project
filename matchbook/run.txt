@@ -1,2 +1,0 @@
-javac -encoding UTF-8 -cp "lib/*" -d out @sources-linux.txt
-java -cp "out:lib/*" matchbook.Main
