@@ -1,307 +1,280 @@
-# MatchBook - Limit Order Book Simulator
+# MatchBook — Java Limit Order Book Simulator
 
-A Java-based **Limit Order Book (LOB)** simulator that mimics a real stock exchange matching engine. Built with core Java (no frameworks), it demonstrates order matching, persistence, concurrency, and trade analytics - all running in a single terminal application.
+MatchBook is a **terminal-based educational stock-market simulator**. Users can register, submit BUY/SELL limit orders, inspect order books, cancel their open orders, review executed trades, run trade analytics, import/export CSV files, and demonstrate concurrent post-trade processing.
 
----
+It is a simulation. It does not connect to NSE/BSE, place real trades, hold money or shares, or implement production exchange risk controls.
 
-## 📖 What is a Limit Order Book (LOB)?
+## 1. Requirements
 
-A **Limit Order Book** is the core data structure used by modern electronic exchanges (NSE, BSE, NYSE, NASDAQ) to match buy and sell orders.
+- JDK 17 or later (`java -version` and `javac -version` must work).
+- MySQL Server 8.0 or compatible, running locally or at a configured host.
+- The MySQL Connector/J JAR already included in `lib/`.
+- VS Code is optional; the project can be compiled from a terminal.
 
-| Concept | Description |
-|---------|-------------|
-| **Order** | An instruction to buy or sell a quantity of a symbol at a specific price (or better). |
-| **Limit Order** | An order with a maximum buy price or minimum sell price. It only executes at that price or better. |
-| **Bid (Buy Side)** | Highest price buyers are willing to pay. Sorted **descending** (best bid first). |
-| **Ask / Offer (Sell Side)** | Lowest price sellers are willing to accept. Sorted **ascending** (best ask first). |
-| **Spread** | Difference between best bid and best ask. Tight spread = high liquidity. |
-| **Price-Time Priority** | Orders at the same price are matched FIFO (first-in-first-out). |
-| **Match / Trade** | When a buy order's price ≥ sell order's price, a **trade** executes at the resting order's price. |
+## 2. Folder structure
 
-**In MatchBook**: Prices are stored as **integer paise** (100 paise = ₹1.00) to avoid floating-point precision errors. The symbol is fixed to `RELIANCE` for simplicity.
-
----
-
-## 📁 Folder Structure
-
-```
-MatchBook_Integrated_Final/
-├── lib/                          # External dependencies
-│   └── mysql-connector-j-26.10.0.jar   # MySQL JDBC driver
-├── matchbook/                    # Main source package
-│   ├── analytics/               # Trade analytics & reporting
-│   │   ├── TradeAnalytics.java       # Stream-based analytics engine
-│   │   └── TradeAnalyticsReport.java # Immutable report DTO
-│   ├── cli/                     # Command-line interface
-│   │   └── TerminalMenu.java         # Interactive menu system
-│   ├── concurrency/             # Concurrent post-trade processing
-│   │   ├── ConcurrentTradeProcessor.java # Orchestrates producer/consumer/analytics
-│   │   ├── TradeProcessingQueue.java   # Bounded thread-safe queue (wait/notifyAll)
-│   │   └── OrderEvent.java             # Event for order lifecycle
-│   ├── db/                      # Database layer (JDBC)
-│   │   └── DatabaseManager.java      # MySQL connection, schema, CRUD
+```text
+MatchBook/
+├── lib/                         # MySQL JDBC driver required at runtime
+├── matchbook/                   # Application source code
+│   ├── Main.java                # Application entry point and shutdown
+│   ├── analytics/               # Trade statistics and report formatting
+│   ├── cli/                     # Terminal menus and user interaction
+│   ├── concurrency/             # Order events and producer/consumer queues
+│   ├── db/                      # MySQL schema, queries and transactions
 │   ├── exceptions/              # Custom checked exceptions
-│   │   ├── AuthenticationException.java
-│   │   ├── InvalidOrderException.java
-│   │   └── OrderNotFoundException.java
-│   ├── model/                   # Domain entities (POJOs)
-│   │   ├── User.java
-│   │   ├── Order.java
-│   │   ├── Trade.java
-│   │   ├── OrderSide.java            # Enum: BUY / SELL
-│   │   └── OrderStatus.java          # Enum: OPEN, PARTIALLY_FILLED, FILLED, CANCELLED
-│   ├── orderbook/               # Core matching engine
-│   │   └── OrderBook.java            # TreeMap-based price-level order book
-│   ├── persistence/             # CSV persistence (new module)
-│   │   ├── TradeRepository.java      # Repository interface
-│   │   ├── CsvMapper.java            # Generic CSV mapping contract
-│   │   ├── CsvRepository.java        # Generic UTF-8 CSV file operations
-│   │   ├── TradeCsvMapper.java       # Trade ↔ CSV row mapping
-│   │   └── TradeCsvRepository.java   # Trade-specific CSV repository
-│   ├── service/                 # Business logic services
-│   │   ├── AuthenticationService.java  # User auth (register/login/reset)
-│   │   └── ExchangeService.java      # Order placement, matching, cancellation
-│   ├── storage/                 # Legacy CSV import/export
-│   │   └── CsvService.java           # Order CSV import, trade CSV export
-│   └── Main.java                # Application entry point
-├── out/                         # Compiled .class files (generated)
-├── data/                        # CSV output directory (created at runtime)
-├── sources.txt                  # Windows source file list
-├── sources-linux.txt            # Linux/macOS source file list
-├── README.md                    # This file
-├── README_INTEGRATION.md        # Integration documentation
-└── INTEGRATION_CHANGELOG.md     # Change log
+│   ├── model/                   # User, Stock, Order, Trade and enums
+│   ├── orderbook/               # Price levels and per-stock order books
+│   ├── persistence/             # Generic CSV repository and trade mapper
+│   ├── service/                 # Authentication and exchange business logic
+│   ├── storage/                 # User-facing order import and trade export
+│   ├── trader/                  # Automated order-submitting demo bots
+│   └── util/                    # Currency conversion and display helpers
+├── tests/                       # Dependency-free automated regression tests
+├── scripts/                     # Windows and Linux compile/run/test scripts
+├── docs/                        # Project walkthrough and test evidence
+├── samples/                     # Example input CSV files
+├── data/                        # Runtime CSV output (created when needed)
+├── .gitignore
+├── README.md
+├── run-windows.ps1
+└── test-windows.ps1
 ```
 
----
+Generated `.class` files are deliberately not included. They are recreated by the build scripts from the Java source files.
 
-## 🗄️ JDBC & Database Setup
+## 3. Configure MySQL
 
-MatchBook uses **MySQL** via JDBC for persistent storage of users, orders, and trades.
-
-### Prerequisites
-
-| Requirement | Version |
-|-------------|---------|
-| Java | 17+ (tested on 17, 21) |
-| MySQL Server | 8.0+ |
-| MySQL Connector/J | 26.10.0 (included in `lib/`) |
-
-### Database Configuration
-
-Edit `matchbook/db/DatabaseManager.java` (lines 13–18):
-
-```java
-// CHANGE THESE TWO VALUES
-private static final String DB_URL =
-    "jdbc:mysql://localhost:3306/matchbook?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC";
-
-private static final String DB_USER = "matchbook";
-private static final String DB_PASSWORD = "matchbook123";
-```
-
-### Create Database & User
+Start MySQL Server and execute the following in MySQL Workbench or the MySQL shell. The example credentials are for a local academic demonstration only.
 
 ```sql
--- Run in MySQL shell
-CREATE DATABASE matchbook;
-CREATE USER 'matchbook'@'localhost' IDENTIFIED BY 'matchbook123';
+CREATE DATABASE IF NOT EXISTS matchbook
+    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE USER IF NOT EXISTS 'matchbook'@'localhost'
+    IDENTIFIED BY 'matchbook123';
+ALTER USER 'matchbook'@'localhost'
+    IDENTIFIED BY 'matchbook123';
+
 GRANT ALL PRIVILEGES ON matchbook.* TO 'matchbook'@'localhost';
 FLUSH PRIVILEGES;
 ```
 
-### Schema (Auto-Created on Startup)
+On first successful connection, `DatabaseManager.initialize()` creates the `users`, `stocks`, `orders`, and `trades` tables and seeds ten sample instruments if the `stocks` table is empty. It also performs a small migration for older schemas that do not contain `stock_id` in the orders or trades tables. Existing application data is not automatically deleted.
 
-| Table | Purpose | Key Columns |
-|-------|---------|-------------|
-| `users` | Authentication & accounts | `user_id` (PK), `username`, `email`, `password_hash`, `password_salt`, `recovery_hash`, `recovery_salt`, `created_at` |
-| `orders` | Live & historical orders | `order_id` (PK), `user_id` (FK), `side`, `price_paise`, `original_quantity`, `remaining_quantity`, `status`, `created_at` |
-| `trades` | Executed trades | `trade_id` (PK), `buy_order_id`, `sell_order_id`, `symbol`, `price_paise`, `quantity`, `timestamp` |
+### Optional database configuration
 
-> Tables are created automatically via `DatabaseManager.initialize()` on first run.
+The defaults are:
 
----
+- URL: `jdbc:mysql://localhost:3306/matchbook?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC`
+- User: `matchbook`
+- Password: `matchbook123`
 
-## 🧠 Topics Covered
+Override them with environment variables rather than editing source code:
 
-| Category | Topics Demonstrated |
-|----------|---------------------|
-| **Core Java** | Collections (`TreeMap`, `ArrayDeque`), Streams API, Generics, Records, Enums, `Optional`, `BigDecimal` |
-| **JDBC** | `DriverManager`, `PreparedStatement`, `ResultSet`, connection lifecycle, transactions (auto-commit) |
-| **Concurrency** | `ExecutorService`, `Future`, `Callable`, `Runnable`, `wait()`/`notifyAll()`, bounded queue, thread-safe snapshots (`List.copyOf`) |
-| **Design Patterns** | Repository, Mapper, Strategy (CSV mapping), Factory (ExecutorService), Producer-Consumer |
-| **Financial Engineering** | Price-time priority matching, paise-based integer pricing, VWAP, volume-weighted analytics |
-| **Persistence** | CSV serialization (UTF-8, headers), safe atomic writes (temp file + rename), append mode |
-| **CLI** | Interactive menu, input validation, scanner-based I/O |
-
----
-
-## 💡 Key Concepts Used
-
-### 1. Order Book (`OrderBook.java`)
-- **Buy side**: `TreeMap<Long, ArrayDeque<Order>>` with reverse-order comparator (highest price first)
-- **Sell side**: `TreeMap<Long, ArrayDeque<Order>>` natural order (lowest price first)
-- Each price level = a queue (FIFO) → **price-time priority**
-
-### 2. Matching Engine (`ExchangeService.java`)
-- Incoming order → `OrderBook.getBestOppositeOrder()`
-- If crossable → execute trade at **resting order's price**
-- Update remaining quantities, statuses
-- Persist trade to MySQL (`DatabaseManager.saveTrade()`)
-- Generate `OrderEvent` for event queue
-
-### 3. Integer Paise Pricing
-```java
-// ₹1245.50 → 124550 paise (long)
-long pricePaise = 124550;
-BigDecimal rupees = BigDecimal.valueOf(pricePaise).movePointLeft(2); // 1245.50
-```
-- Eliminates floating-point rounding errors
-- Exact arithmetic for financial calculations
-
-### 4. Concurrent Post-Trade Processing (`ConcurrentTradeProcessor.java`)
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    ConcurrentTradeProcessor                  │
-├─────────────────────────────────────────────────────────────┤
-│  1. Snapshot trades (List.copyOf) — immutable, thread-safe  │
-│  2. FixedThreadPool(3)                                      │
-│     ├─ Producer:  pushes trades → TradeProcessingQueue      │
-│     ├─ Consumer:  drains queue → TradeCsvRepository.saveAll │
-│     └─ Analytics: TradeAnalytics.generateReport(snapshot)   │
-│  3. Future.get() — wait for all, retrieve report            │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### 5. TradeProcessingQueue (`wait()` / `notifyAll()`)
-- Bounded capacity (default 32)
-- `put()` blocks when full
-- `take()` blocks when empty
-- `close()` signals end-of-stream (returns `null`)
-
-### 6. Analytics (`TradeAnalytics.java`)
-| Metric | Formula |
-|--------|---------|
-| **Trade Count** | `trades.size()` |
-| **Total Quantity** | `Σ quantity` |
-| **Total Traded Value** | `Σ (pricePaise × quantity) / 100` |
-| **Average Execution Price** | `Σ price / count` |
-| **VWAP** | `Total Traded Value / Total Quantity` |
-| **High / Low Price** | `max/min pricePaise` |
-| **Quantity by Price** | `Map<pricePaise, totalQty>` (TreeMap) |
-
-## 🚀 Commands to Compile & Run
-
-### Linux / macOS
-
-```bash
-# 1. Navigate to project root
-cd /home/amit/Desktop/MatchBook_Integrated_Final
-
-# 2. Compile all Java sources
-mkdir -p out
-find matchbook -name "*.java" > sources-linux.txt
-javac -encoding UTF-8 -cp "lib/*" -d out @sources-linux.txt
-
-# 3. Run the application
-java -cp "out:lib/*" matchbook.Main
-```
-
-### Windows PowerShell
+**Windows PowerShell**
 
 ```powershell
-# 1. Navigate to project root
-cd C:\path\to\MatchBook_Integrated_Final
-
-# 2. Compile all Java sources
-New-Item -ItemType Directory -Force out | Out-Null
-$files = Get-ChildItem -Recurse -Filter *.java | ForEach-Object { $_.FullName }
-javac -encoding UTF-8 -cp "lib/*" -d out $files
-
-# 3. Run the application
-java -cp "out;lib/*" matchbook.Main
+$env:MATCHBOOK_DB_URL = "jdbc:mysql://localhost:3306/matchbook?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"
+$env:MATCHBOOK_DB_USER = "matchbook"
+$env:MATCHBOOK_DB_PASSWORD = "your-local-password"
 ```
 
-### Verify Compilation
+**Linux/macOS**
 
 ```bash
-# Check compiled classes
-ls out/matchbook/
-# Should show: analytics/ cli/ concurrency/ db/ exceptions/ model/ orderbook/ persistence/ service/ storage/ Main.class
+export MATCHBOOK_DB_URL='jdbc:mysql://localhost:3306/matchbook?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
+export MATCHBOOK_DB_USER='matchbook'
+export MATCHBOOK_DB_PASSWORD='your-local-password'
 ```
 
----
+## 4. Run in VS Code on Windows
 
-## 📋 Menu Options (Terminal)
+1. Extract the ZIP.
+2. In VS Code, select **File → Open Folder** and open the extracted `MatchBook` folder (the folder containing this README and `lib/`).
+3. Open **Terminal → New Terminal** and confirm `java -version` and `javac -version` work.
+4. Start MySQL Server and complete the database setup above.
+5. Run the following from the project root:
 
-| # | Option | Description |
-|---|--------|-------------|
-| 1 | **Register** | Create new user account |
-| 2 | **Login** | Authenticate with username + password |
-| 3 | **Place Order** | Submit BUY/SELL limit order for RELIANCE |
-| 4 | **Cancel Order** | Cancel your own open order by Order ID |
-| 5 | **View My Orders** | List your orders (open + history) |
-| 6 | **View My Trades** | List your executed trades |
-| 7 | **Import Orders (CSV)** | Bulk import orders from CSV file |
-| 8 | **Export Trades (CSV)** | Export your trades to CSV |
-| 9 | **Analytics** | Run `TradeAnalytics` on your trades |
-| 10 | **Order Book Snapshot** | Display current bid/ask levels |
-| 11 | **Concurrent CSV + Analytics** | **NEW** — Producer/Consumer + Analytics in parallel |
-| 12 | **Logout** | Return to login screen |
-| 13 | **Exit** | Shutdown application |
+```powershell
+.\run-windows.ps1
+```
 
-> **Option 11** demonstrates the new concurrent post-trade processing module. Output CSV: `data/concurrent_trades.csv`
+If PowerShell blocks local scripts, run:
 
----
+```powershell
+powershell -ExecutionPolicy Bypass -File .\run-windows.ps1
+```
 
-## 📄 CSV Format (Trade Persistence)
+The script sets UTF-8 terminal input/output, compiles every Java source against Java 17 with `--release 17 -Xlint:all -Werror`, and starts `matchbook.Main`. This is the recommended way to ensure the rupee symbol (`₹`) displays correctly in the VS Code terminal.
 
-### Trade CSV Columns (7 fields)
+### Manual Windows commands
 
-| Column | Type | Example | Description |
-|--------|------|---------|-------------|
-| `tradeId` | String | `TRD-a1b2c3d4` | Unique trade identifier |
-| `buyOrderId` | String | `ORD-xyz789` | Buy order ID |
-| `sellOrderId` | String | `ORD-abc123` | Sell order ID |
-| `symbol` | String | `RELIANCE` | Trading symbol |
-| `pricePaise` | Long | `124550` | Price in paise (₹1245.50) |
-| `quantity` | Integer | `50` | Executed quantity |
-| `timestamp` | Long | `1700000000000` | Epoch milliseconds |
+```powershell
+chcp 65001
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-### Sample CSV Row
+New-Item -ItemType Directory -Force .\out | Out-Null
+$javaFiles = Get-ChildItem .\matchbook -Recurse -Filter *.java |
+    ForEach-Object { $_.FullName }
+javac --release 17 -encoding UTF-8 -Xlint:all -Werror -cp ".\lib\*" -d .\out $javaFiles
+if ($LASTEXITCODE -ne 0) { throw "Compilation failed." }
+java '-Dfile.encoding=UTF-8' -cp ".\out;.\lib\*" matchbook.Main
+```
+
+## 5. Run on Linux/macOS
+
+From the project root:
+
+```bash
+chmod +x scripts/*.sh
+./scripts/run.sh
+```
+
+The script compiles the application and launches it. The MySQL Connector/J JAR is loaded from `lib/*`.
+
+## 6. Run automated tests
+
+The project includes a dependency-free regression suite. It uses an in-memory test double in place of a running MySQL server, so it checks the matching and application logic but does **not** prove that a live MySQL server is configured correctly.
+
+**Windows PowerShell:**
+
+```powershell
+.\test-windows.ps1
+```
+
+**Linux/macOS:**
+
+```bash
+./scripts/test.sh
+```
+
+The 17 regression checks verify currency conversion, registration/login/password recovery, partial fills, both buy-side and sell-side price priority, FIFO at the same price, non-crossing orders, read-only order-book snapshots, open-order restoration, multi-stock isolation, partial-fill cancellation and ownership, self-trade prevention, invalid orders, analytics, CSV round-tripping/export/import, concurrent order submissions, and bounded producer-consumer processing.
+
+## 7. Main application flow
+
+1. Register a user or log in.
+2. Select an instrument (RELIANCE is selected by default).
+3. Submit a BUY or SELL limit order.
+4. `ExchangeService` places the order event on a bounded queue.
+5. The single matching-engine thread processes events sequentially.
+6. `MultiStockOrderBook` finds the best opposing order for the selected instrument.
+7. `OrderBook` applies price priority using `TreeMap` and FIFO priority at each price using `ArrayDeque`.
+8. A crossing order matches at the resting order's price. Both order quantities, the trade record, and last-traded stock price are committed in one JDBC transaction.
+9. The in-memory book is updated after the database transaction succeeds.
+10. Users can inspect their order/trade history, view analytics, and export or import CSV files.
+
+See [`docs/PROJECT_WALKTHROUGH.md`](docs/PROJECT_WALKTHROUGH.md) for the class-by-class map and viva explanations, [`docs/RUBRIC_MAPPING.md`](docs/RUBRIC_MAPPING.md) for the CE4 assessment mapping, and [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) for test evidence.
+
+## 8. Order matching example
+
+A SELL order rests in the book for 5 shares of RELIANCE at ₹2,450.00. Another user submits a BUY order for 3 shares at ₹2,450.00.
+
+- The orders cross because the BUY limit is equal to or higher than the SELL limit.
+- The trade executes at ₹2,450.00, the resting SELL order's price.
+- The buyer's order becomes `FILLED`.
+- The seller's order becomes `PARTIALLY_FILLED` with 2 shares remaining.
+- If the seller later cancels the remaining quantity, the order becomes `CANCELLED`; its 2 unfilled shares are not miscounted as executed.
+
+## 9. Menu options
+
+### Login/register menu
+
+| Option | Action |
+|---:|---|
+| 1 | Login |
+| 2 | Register |
+| 3 | Reset password using registered email and recovery answer |
+| 4 | Exit |
+
+### User menu
+
+| Option | Action |
+|---:|---|
+| 1 | Place limit order |
+| 2 | Cancel an open order belonging to the logged-in user |
+| 3 | View the selected stock's order book |
+| 4 | View the user's order history |
+| 5 | View the user's trade history |
+| 6 | Start 1–10 automated traders for the selected stock |
+| 7 | Stop automated traders |
+| 8 | Import orders from CSV |
+| 9 | Export all completed trades to CSV |
+| 10 | View trade analytics and optional queries |
+| 11 | Run concurrent CSV persistence and analytics on a trade snapshot |
+| 12 | Select a stock |
+| 13 | Logout |
+| 14 | Open the clear-data submenu |
+
+The clear-data submenu asks for confirmation before it cancels open orders, deletes orders, deletes trades, or resets all application data. **Do not choose the reset/delete options in a demonstration database that contains data you need.**
+
+## 10. CSV formats
+
+### Order import file
+
+Default path: `data/import_orders.csv`
 
 ```csv
-tradeId,buyOrderId,sellOrderId,symbol,pricePaise,quantity,timestamp
-TRD-a1b2c3d4,ORD-xyz789,ORD-abc123,RELIANCE,124550,50,1700000000000
+side,priceRupees,quantity
+SELL,2450.00,5
+BUY,2450.00,3
 ```
 
----
+Prices in this user-facing import file are rupees. All rows are validated before any are submitted. Invalid headers, prices, sides, or quantities reject the file before submission.
 
-## 🔧 Troubleshooting
+An example is included at `samples/orders_import_sample.csv`.
 
-| Issue | Solution |
-|-------|----------|
-| `ClassNotFoundException: com.mysql.cj.jdbc.Driver` | Ensure `lib/mysql-connector-j-26.10.0.jar` exists and classpath includes `lib/*` |
-| `Communications link failure` | Check MySQL is running on `localhost:3306`; verify `DB_URL` |
-| `Access denied for user` | Verify `DB_USER`/`DB_PASSWORD`; run GRANT statements |
-| `javac: command not found` | Install JDK 17+ and ensure `javac` is in PATH |
-| `Unsupported class file major version` | Use Java 17+ (class file version 61+) |
-| CSV not found | Check `data/` directory exists; app creates it on first write |
+### User-facing trade export
 
----
+Default path: `data/trades_export.csv`
 
-## 📚 Further Reading
+```csv
+tradeId,buyOrderId,sellOrderId,symbol,stockId,priceRupees,quantity,timestamp
+```
 
-- **Order Book Algorithm**: Price-time priority matching (standard exchange model)
-- **Concurrency**: Java `ExecutorService`, `Future`, `wait/notifyAll` patterns
-- **Financial Precision**: Always use integer paise or `BigDecimal` — never `float`/`double`
+### Concurrent persistence CSV
 
----
+Default path: `data/concurrent_trades.csv`. This repository format stores `pricePaise` as an integer so that round-tripping does not introduce floating-point rounding.
 
-## 📝 License
+## 11. Java concepts visibly used
 
-Educational / Academic project. No warranty implied.
+| Area | Examples in this codebase |
+|---|---|
+| OOP | Classes, objects, constructors, encapsulation, service/model separation, enums, method overriding in tests |
+| Collections | `TreeMap`, `ArrayDeque`, `ArrayList`, `LinkedList`, `HashMap`, `Queue`, `Map`, `List` |
+| Generics | Generic `CsvRepository<T>` and `CsvMapper<T>` |
+| Exceptions | Checked custom exceptions, validation exceptions, try/catch/finally, SQL error propagation |
+| JDBC | `DriverManager`, `Connection`, `PreparedStatement`, `ResultSet`, CRUD, transaction/rollback |
+| Concurrency | `Thread`, `Runnable`, `ExecutorService`, `Future`, synchronized methods/blocks, `wait()`, `notifyAll()` |
+| Lambdas and method references | Queue callbacks, thread tasks, `Comparator`, Stream API `anyMatch()` |
+| File handling | UTF-8 `BufferedReader`/`BufferedWriter`, `Files`, CSV read/write, atomic repository replacement |
+| Numeric correctness | Integer paise for prices, `BigDecimal` for analytics and exact rupee/paise parsing |
 
----
+### Syllabus topics not implemented as dedicated project features
 
-*Built with ☕ Java 17+ | MySQL | Zero external frameworks*
+This project does not demonstrate every item in the broader CE4 Java syllabus. In particular, it does not currently use `HashSet`, `LinkedHashSet`, `TreeSet`, `LinkedHashMap`, `PriorityQueue`, `Iterator`/`ListIterator`, `Comparable`, `StringBuffer`, `StreamTokenizer`, or the specific `FileInputStream`/`FileOutputStream`/`FileReader`/`FileWriter` classes. The project uses a limited Stream API operation (`stream().anyMatch()`), not a broad `filter/map/sorted/distinct/limit/skip` reporting pipeline. Study these separately if they are part of the examination syllabus; do not claim they are implemented in MatchBook.
+
+## 12. Design boundaries and known limitations
+
+- It is a single-process educational simulator, not an exchange-grade trading system.
+- The matching engine processes order events on one dedicated thread. Other threads can submit events and automated traders; post-trade CSV persistence and analytics run concurrently on a separate executor.
+- A single synchronized JDBC connection serializes database operations. This keeps this small project simple, but it is not a high-throughput connection-pool design.
+- There is no wallet/cash balance, share inventory, margin, fees, settlement, exchange connectivity, live market feed, distributed failover, or production-grade audit/risk control.
+- Self-trade prevention cancels the incoming order remainder when its best opposing order belongs to the same user; it does not search past that order for another counterparty.
+- SQL transaction behaviour should be demonstrated against the MySQL instance used for the viva. The automated regression suite uses an in-memory test double and cannot replace that integration check.
+
+## 13. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `javac` is not recognized | Install a JDK (not only a JRE) and add its `bin` directory to PATH. |
+| MySQL communications failure | Start MySQL Server and confirm host/port in `MATCHBOOK_DB_URL`. |
+| Access denied | Check `MATCHBOOK_DB_USER` and `MATCHBOOK_DB_PASSWORD`, then grant privileges on `matchbook`. |
+| JDBC driver not found | Confirm `lib/mysql-connector-j-26.10.0.jar` is present and the classpath includes `lib/*`. |
+| Rupee symbol displays as `?` on Windows | Run `run-windows.ps1`, which sets terminal code page and Java/PowerShell UTF-8. |
+| `No line found` / input ended | Start a fresh terminal session and launch again; do not interrupt the application while it is waiting for input. |
+
+## 14. Academic use
+
+Use the code and walkthrough as a study aid. Before your evaluation, trace the actual methods, run the test script, demonstrate the project on your own MySQL setup, and be able to explain the design decisions and limitations in your own words. Follow your course's rules on permitted assistance and attribution.

@@ -1,5 +1,7 @@
 package matchbook.model;
 
+import matchbook.util.MoneyUtils;
+
 public class Stock {
     private final int stockId;
     private final String symbol;
@@ -9,16 +11,17 @@ public class Stock {
     private final long maxPricePaise;
 
     public Stock(int stockId, String symbol, String name, long currentPricePaise) {
-        this.stockId = stockId;
-        this.symbol = symbol;
-        this.name = name;
-        this.currentPricePaise = currentPricePaise;
-        // Allow orders within ±100 INR = ±10000 paise
-        this.minPricePaise = Math.max(1, currentPricePaise - 10000);
-        this.maxPricePaise = currentPricePaise + 10000;
+        this(stockId, symbol, name, currentPricePaise,
+                Math.max(1, currentPricePaise - 10000), currentPricePaise + 10000);
     }
 
     public Stock(int stockId, String symbol, String name, long currentPricePaise, long minPricePaise, long maxPricePaise) {
+        if (stockId <= 0 || symbol == null || symbol.isBlank()
+                || name == null || name.isBlank() || currentPricePaise <= 0
+                || minPricePaise <= 0 || maxPricePaise < minPricePaise
+                || currentPricePaise < minPricePaise || currentPricePaise > maxPricePaise) {
+            throw new IllegalArgumentException("Invalid stock details or price range.");
+        }
         this.stockId = stockId;
         this.symbol = symbol;
         this.name = name;
@@ -39,12 +42,13 @@ public class Stock {
     }
 
     public String getPriceRangeDisplay() {
-        return String.format("₹%.2f - ₹%.2f", minPricePaise / 100.0, maxPricePaise / 100.0);
+        return MoneyUtils.formatRupees(minPricePaise) + " - "
+                + MoneyUtils.formatRupees(maxPricePaise);
     }
 
     @Override
     public String toString() {
-        return String.format("%s (%s) - Current: ₹%.2f, Range: %s",
-                name, symbol, currentPricePaise / 100.0, getPriceRangeDisplay());
+        return String.format("%s (%s) - Current: %s, Range: %s",
+                name, symbol, MoneyUtils.formatRupees(currentPricePaise), getPriceRangeDisplay());
     }
 }

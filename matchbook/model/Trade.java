@@ -17,6 +17,13 @@ public class Trade {
 
     public Trade(String tradeId, String buyOrderId, String sellOrderId,
                  int stockId, String symbol, long pricePaise, int quantity, long timestamp) {
+        if (tradeId == null || tradeId.isBlank()
+                || buyOrderId == null || buyOrderId.isBlank()
+                || sellOrderId == null || sellOrderId.isBlank()
+                || stockId <= 0 || symbol == null || symbol.isBlank()
+                || pricePaise <= 0 || quantity <= 0 || timestamp < 0) {
+            throw new IllegalArgumentException("Invalid trade details.");
+        }
         this.tradeId = tradeId;
         this.buyOrderId = buyOrderId;
         this.sellOrderId = sellOrderId;

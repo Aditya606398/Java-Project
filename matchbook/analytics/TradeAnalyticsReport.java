@@ -1,10 +1,15 @@
 package matchbook.analytics;
 
+import matchbook.util.MoneyUtils;
+
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.Locale;
 
 /**
  * Immutable summary of a collection of executed trades.
@@ -91,15 +96,38 @@ public final class TradeAnalyticsReport {
                 + "----------------------\n"
                 + "Total trades: " + tradeCount + "\n"
                 + "Total quantity: " + totalQuantity + "\n"
-                + "Total traded value: ₹" + totalTradedValue.toPlainString() + "\n"
+                + "Total traded value: " + formatMoney(totalTradedValue, 2) + "\n"
                 + "Average execution price: " + display(averageExecutionPrice) + "\n"
                 + "Volume-weighted average price (VWAP): " + display(volumeWeightedAveragePrice) + "\n"
                 + "Highest execution price: " + display(highestExecutionPrice) + "\n"
                 + "Lowest execution price: " + display(lowestExecutionPrice) + "\n"
-                + "Quantity by price (paise): " + quantityByPricePaise;
+                + "Quantity by price: " + formatQuantityByPrice();
+    }
+
+
+    private String formatQuantityByPrice() {
+        StringBuilder result = new StringBuilder("{");
+        boolean first = true;
+        for (Map.Entry<Long, Long> entry : quantityByPricePaise.entrySet()) {
+            if (!first) {
+                result.append(", ");
+            }
+            result.append(MoneyUtils.formatRupees(entry.getKey()))
+                    .append(" = ").append(entry.getValue())
+                    .append(entry.getValue() == 1 ? " share" : " shares");
+            first = false;
+        }
+        return result.append('}').toString();
     }
 
     private static String display(Optional<BigDecimal> value) {
-        return value.map(v -> "₹" + v.toPlainString()).orElse("N/A");
+        return value.map(v -> formatMoney(v, 4)).orElse("N/A");
+    }
+
+    private static String formatMoney(BigDecimal value, int decimalPlaces) {
+        DecimalFormat formatter = new DecimalFormat(
+                "#,##0." + "0".repeat(decimalPlaces),
+                DecimalFormatSymbols.getInstance(Locale.US));
+        return "₹" + formatter.format(value);
     }
 }

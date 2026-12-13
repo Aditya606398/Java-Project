@@ -123,14 +123,6 @@ public class OrderBook {
         }
     }
 
-    public TreeMap<Long, ArrayDeque<Order>> getBuyOrders() {
-        return buyOrders;
-    }
-
-    public TreeMap<Long, ArrayDeque<Order>> getSellOrders() {
-        return sellOrders;
-    }
-
     private TreeMap<Long, ArrayDeque<Order>> getSide(OrderSide side) {
         if (side == OrderSide.BUY) {
             return buyOrders;

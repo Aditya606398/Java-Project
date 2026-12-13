@@ -9,7 +9,7 @@ import matchbook.analytics.TradeAnalytics;
 import matchbook.analytics.TradeAnalyticsReport;
 import matchbook.storage.CsvService;
 import matchbook.concurrency.ConcurrentTradeProcessor;
-import java.io.Console;
+import matchbook.util.MoneyUtils;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -18,7 +18,6 @@ import java.util.Scanner;
 
 public class TerminalMenu {
     private final Scanner scanner;
-    private final Console console;
     private final AuthenticationService authentication;
     private final ExchangeService exchange;
     private final CsvService csvService;
@@ -26,16 +25,17 @@ public class TerminalMenu {
     private Stock currentStock;
     private final List<AutomatedTrader> autoTraders;
     private final List<Thread> traderThreads;
+    private boolean inputClosed;
 
     public TerminalMenu(Scanner scanner, AuthenticationService authentication,
                         ExchangeService exchange) {
         this.scanner = scanner;
-        this.console = System.console();
         this.authentication = authentication;
         this.exchange = exchange;
         this.csvService = new CsvService();
         this.autoTraders = new ArrayList<>();
         this.traderThreads = new ArrayList<>();
+        this.inputClosed = false;
         // Default to RELIANCE (stock_id = 1)
         try {
             this.currentStock = exchange.getDatabase().getStockById(1);
@@ -46,48 +46,47 @@ public class TerminalMenu {
 
     public void start() {
         boolean running = true;
+        try {
+            while (running && !inputClosed) {
+                System.out.println();
+                System.out.println("======================================");
+                System.out.println("              MATCHBOOK");
+                System.out.println("       LIMIT ORDER BOOK SIMULATOR");
+                System.out.println("======================================");
+                System.out.println("1. Login");
+                System.out.println("2. Register");
+                System.out.println("3. Reset Password");
+                System.out.println("4. Exit");
+                System.out.print("Choose: ");
 
-        while (running) {
-            System.out.println();
-            System.out.println("======================================");
-            System.out.println("              MATCHBOOK");
-            System.out.println("       LIMIT ORDER BOOK SIMULATOR");
-            System.out.println("======================================");
-            System.out.println("1. Login");
-            System.out.println("2. Register");
-            System.out.println("3. Reset Password");
-            System.out.println("4. Clear all user data (DELETE ALL USERS)");
-            System.out.println("5. Exit");
-            System.out.print("Choose: ");
-
-            int choice = readInt();
-
-            if (choice == 1) {
-                login();
-            } else if (choice == 2) {
-                register();
-            } else if (choice == 3) {
-                resetPassword();
-            } else if (choice == 4) {
-                clearAllUsersFromMainMenu();
-            } else if (choice == 5) {
-                running = false;
-            } else {
-                System.out.println("Invalid choice.");
+                int choice = readInt();
+                if (choice == 1) {
+                    login();
+                } else if (choice == 2) {
+                    register();
+                } else if (choice == 3) {
+                    resetPassword();
+                } else if (choice == 4) {
+                    running = false;
+                } else if (!inputClosed) {
+                    System.out.println("Invalid choice. Enter a number from 1 to 4.");
+                }
             }
+        } finally {
+            stopAutomatedTraders();
         }
     }
 
     private void register() {
         try {
             System.out.print("Username: ");
-            String username = scanner.nextLine().trim();
+            String username = readLine().trim();
             System.out.print("Email: ");
-            String email = scanner.nextLine().trim();
+            String email = readLine().trim();
             System.out.print("Password (minimum 8 characters): ");
             String password = readPasswordHidden();
             System.out.print("Recovery question answer: ");
-            String answer = scanner.nextLine();
+            String answer = readLine();
 
             authentication.register(username, email, password, answer);
             System.out.println("Registration successful. You can now log in.");
@@ -99,12 +98,11 @@ public class TerminalMenu {
     private void login() {
         try {
             System.out.print("Username: ");
-            String username = scanner.nextLine().trim();
+            String username = readLine().trim();
             System.out.print("Password: ");
             String password = readPasswordHidden();
 
             currentUser = authentication.login(username, password);
-            System.out.println("Welcome, " + currentUser.getUsername() + ".");
             userMenu();
         } catch (Exception exception) {
             System.out.println("Login failed: " + exception.getMessage());
@@ -114,11 +112,11 @@ public class TerminalMenu {
     private void resetPassword() {
         try {
             System.out.print("Username: ");
-            String username = scanner.nextLine().trim();
+            String username = readLine().trim();
             System.out.print("Registered email: ");
-            String email = scanner.nextLine().trim();
+            String email = readLine().trim();
             System.out.print("Recovery answer: ");
-            String answer = scanner.nextLine();
+            String answer = readLine();
             System.out.print("New password: ");
             String newPassword = readPasswordHidden();
 
@@ -132,7 +130,7 @@ public class TerminalMenu {
     private void userMenu() {
         boolean loggedIn = true;
 
-        while (loggedIn) {
+        while (loggedIn && !inputClosed) {
             // Refresh stock price from database to reflect latest trades
             if (currentStock != null) {
                 try {
@@ -204,6 +202,9 @@ public class TerminalMenu {
                 loggedIn = false;
             } else if (choice == 14) {
                 runClearDataMenu();
+                if (currentUser == null) {
+                    loggedIn = false;
+                }
             } else {
                 System.out.println("Invalid choice.");
             }
@@ -250,14 +251,14 @@ public class TerminalMenu {
 
         try {
             System.out.print("Side (BUY/SELL): ");
-            OrderSide side = OrderSide.valueOf(scanner.nextLine().trim().toUpperCase());
+            OrderSide side = OrderSide.valueOf(readLine().trim().toUpperCase());
 
             System.out.println("Valid price range for " + currentStock.getSymbol() + ": " + currentStock.getPriceRangeDisplay());
-            System.out.print("Limit price (for example " + ExchangeService.formatPrice(currentStock.getCurrentPricePaise()) + "): ");
-            long price = Math.round(Double.parseDouble(scanner.nextLine().trim()) * 100);
+            System.out.print("Limit price in ₹ (for example " + ExchangeService.formatPrice(currentStock.getCurrentPricePaise()) + "): ");
+            long price = MoneyUtils.parseRupeesToPaise(readLine());
 
             System.out.print("Quantity: ");
-            int quantity = Integer.parseInt(scanner.nextLine().trim());
+            int quantity = Integer.parseInt(readLine().trim());
 
             String orderId = exchange.placeOrder(currentUser.getUserId(),
                     currentUser.getUsername(), side, price, quantity, currentStock.getStockId());
@@ -271,7 +272,7 @@ public class TerminalMenu {
     private void cancelOrder() {
         try {
             System.out.print("Order ID: ");
-            String orderId = scanner.nextLine().trim();
+            String orderId = readLine().trim();
             exchange.cancelOrder(orderId, currentUser.getUserId());
             System.out.println("Order cancelled.");
         } catch (Exception exception) {
@@ -304,7 +305,7 @@ public class TerminalMenu {
                 found = true;
                 System.out.printf("%-12s %-8s %-12s %-10d %-20s%n",
                         order.getOrderId(), side,
-                        ExchangeService.formatPrice(order.getPricePaise()),
+                        ExchangeService.formatRupees(order.getPricePaise()),
                         order.getRemainingQuantity(), order.getUsername());
             }
         }
@@ -316,12 +317,16 @@ public class TerminalMenu {
     private void showMyOrders() {
         try {
             List<Order> orders = exchange.getMyOrders(currentUser.getUserId());
+            if (orders.isEmpty()) {
+                System.out.println("No orders found for this account.");
+                return;
+            }
             System.out.println("ORDER ID | STOCK | SIDE | PRICE | ORIGINAL | REMAINING | STATUS");
             for (Order order : orders) {
                 String stockSymbol = getStockSymbol(order.getStockId());
                 System.out.println(order.getOrderId() + " | " + stockSymbol
                         + " | " + order.getSide()
-                        + " | " + ExchangeService.formatPrice(order.getPricePaise())
+                        + " | " + ExchangeService.formatRupees(order.getPricePaise())
                         + " | " + order.getOriginalQuantity()
                         + " | " + order.getRemainingQuantity()
                         + " | " + order.getStatus());
@@ -334,13 +339,17 @@ public class TerminalMenu {
     private void showMyTrades() {
         try {
             List<Trade> trades = exchange.getMyTrades(currentUser.getUserId());
+            if (trades.isEmpty()) {
+                System.out.println("No completed trades found for this account.");
+                return;
+            }
             System.out.println("TRADE ID | BUY ORDER | SELL ORDER | STOCK | PRICE | QUANTITY");
             for (Trade trade : trades) {
                 System.out.println(trade.getTradeId() + " | "
                         + trade.getBuyOrderId() + " | "
                         + trade.getSellOrderId() + " | "
                         + trade.getSymbol() + " | "
-                        + ExchangeService.formatPrice(trade.getPricePaise())
+                        + ExchangeService.formatRupees(trade.getPricePaise())
                         + " | " + trade.getQuantity());
             }
         } catch (SQLException exception) {
@@ -358,6 +367,12 @@ public class TerminalMenu {
     }
 
     private void startAutomatedTraders() {
+        if (traderThreads.stream().anyMatch(Thread::isAlive)) {
+            System.out.println("Automated traders are already running. Stop them before starting another group.");
+            return;
+        }
+        autoTraders.clear();
+        traderThreads.clear();
         if (currentStock == null) {
             System.out.println("No stock selected. Please select a stock first (option 12).");
             return;
@@ -383,6 +398,9 @@ public class TerminalMenu {
     }
 
     private void stopAutomatedTraders() {
+        if (autoTraders.isEmpty() && traderThreads.isEmpty()) {
+            return;
+        }
         for (AutomatedTrader trader : autoTraders) {
             trader.stop();
         }
@@ -411,7 +429,7 @@ public class TerminalMenu {
 
         try {
             System.out.print("CSV path (default data/import_orders.csv): ");
-            String value = scanner.nextLine().trim();
+            String value = readLine().trim();
             Path path;
             if (value.isEmpty()) {
                 path = Path.of("data/import_orders.csv");
@@ -459,38 +477,32 @@ public class TerminalMenu {
             System.out.println("  b. Show trades above a price");
             System.out.print("Select query (or press Enter to continue): ");
 
-            String queryChoice = scanner.nextLine().trim().toLowerCase();
+            String queryChoice = readLine().trim().toLowerCase();
 
             if (queryChoice.equals("a")) {
                 List<Trade> recent = TradeAnalytics.getRecentTrades(trades, 10);
                 System.out.println("\n--- Recent Trades (newest first) ---");
                 for (Trade trade : recent) {
-                    System.out.printf("%s | %s | %s | %s | ₹%.2f | %d%n",
-                            trade.getTradeId(),
-                            trade.getBuyOrderId(),
-                            trade.getSellOrderId(),
-                            trade.getSymbol(),
-                            trade.getPricePaise() / 100.0,
+                    System.out.printf("%s | %s | %s | %s | %s | %d shares%n",
+                            trade.getTradeId(), trade.getBuyOrderId(), trade.getSellOrderId(),
+                            trade.getSymbol(), ExchangeService.formatRupees(trade.getPricePaise()),
                             trade.getQuantity());
                 }
             } else if (queryChoice.equals("b")) {
-                System.out.print("Minimum price (e.g., 1250.00): ");
-                String priceInput = scanner.nextLine().trim();
+                System.out.print("Minimum price in ₹ (e.g., 1250.00): ");
+                String priceInput = readLine().trim();
                 try {
-                    long minPricePaise = Math.round(Double.parseDouble(priceInput) * 100);
+                    long minPricePaise = MoneyUtils.parseRupeesToPaise(priceInput);
                     List<Trade> filtered = TradeAnalytics.findTradesAtOrAbovePrice(trades, minPricePaise);
-                    System.out.println("\n--- Trades at or above ₹" + priceInput + " ---");
+                    System.out.println("\n--- Trades at or above " + ExchangeService.formatRupees(minPricePaise) + " ---");
                     for (Trade trade : filtered) {
-                        System.out.printf("%s | %s | %s | %s | ₹%.2f | %d%n",
-                                trade.getTradeId(),
-                                trade.getBuyOrderId(),
-                                trade.getSellOrderId(),
-                                trade.getSymbol(),
-                                trade.getPricePaise() / 100.0,
+                        System.out.printf("%s | %s | %s | %s | %s | %d shares%n",
+                                trade.getTradeId(), trade.getBuyOrderId(), trade.getSellOrderId(),
+                                trade.getSymbol(), ExchangeService.formatRupees(trade.getPricePaise()),
                                 trade.getQuantity());
                     }
-                } catch (NumberFormatException e) {
-                    System.out.println("Invalid price format.");
+                } catch (IllegalArgumentException e) {
+                    System.out.println("Invalid price format: " + e.getMessage());
                 }
             }
 
@@ -514,7 +526,7 @@ public class TerminalMenu {
             }
 
             System.out.print("CSV path (default data/concurrent_trades.csv): ");
-            String value = scanner.nextLine().trim();
+            String value = readLine().trim();
             Path csvPath = value.isEmpty()
                     ? Path.of("data/concurrent_trades.csv")
                     : Path.of(value);
@@ -540,16 +552,16 @@ public class TerminalMenu {
 
     private void runClearDataMenu() {
         boolean inClearMenu = true;
-        while (inClearMenu) {
+        while (inClearMenu && !inputClosed) {
             System.out.println();
             System.out.println("======================================");
             System.out.println("         CLEAR DATA MENU");
             System.out.println("======================================");
-            System.out.println("1. Clear order book (open orders only)");
-            System.out.println("2. Clear all orders (entire orders table)");
-            System.out.println("3. Clear all trades (entire trades table)");
-            System.out.println("4. Clear ALL data (users, orders, trades)");
-            System.out.println("5. Back to main menu");
+            System.out.println("1. Cancel all open orders for the selected stock (keeps order history)");
+            System.out.println("2. Delete all orders (including order history)");
+            System.out.println("3. Delete all trades");
+            System.out.println("4. Reset all application data (users, orders and trades)");
+            System.out.println("5. Back to user menu");
             System.out.print("Choose: ");
 
             int choice = readInt();
@@ -573,57 +585,38 @@ public class TerminalMenu {
     private void clearOrderBook() {
         if (currentStock == null) {
             System.out.println("No stock selected. This will clear ALL order books. Confirm (yes/no): ");
-            String confirm = scanner.nextLine().trim().toLowerCase();
+            String confirm = readLine().trim().toLowerCase();
             if (!confirm.equals("yes")) {
                 System.out.println("Cancelled.");
                 return;
             }
             try {
                 exchange.clearOrderBook();
-                System.out.println("All order books cleared (open orders removed).");
+                System.out.println("All open orders were cancelled. Order history was preserved.");
             } catch (Exception exception) {
                 System.out.println("Failed to clear order book: " + exception.getMessage());
             }
         } else {
             try {
-                System.out.print("This will clear all OPEN orders for " + currentStock.getSymbol() + ". Confirm (yes/no): ");
-                String confirm = scanner.nextLine().trim().toLowerCase();
+                System.out.print("This will cancel all OPEN orders for " + currentStock.getSymbol() + ". Confirm (yes/no): ");
+                String confirm = readLine().trim().toLowerCase();
                 if (!confirm.equals("yes")) {
                     System.out.println("Cancelled.");
                     return;
                 }
                 exchange.clearOrderBook(currentStock.getStockId());
-                System.out.println("Order book cleared for " + currentStock.getSymbol() + " (open orders removed).");
+                System.out.println("Open orders for " + currentStock.getSymbol()
+                        + " were cancelled. Orders in other stocks were not changed.");
             } catch (Exception exception) {
                 System.out.println("Failed to clear order book: " + exception.getMessage());
             }
-        }
-    }
-
-    private void clearAllUsersFromMainMenu() {
-        try {
-            System.out.print("⚠️  This will delete ALL users. Confirm (yes/no): ");
-            String confirm = scanner.nextLine().trim().toLowerCase();
-            if (!confirm.equals("yes")) {
-                System.out.println("Cancelled.");
-                return;
-            }
-            exchange.clearAllUsers();
-            System.out.println("All users cleared.");
-            // If we were logged in, stop automated traders and log out
-            if (currentUser != null) {
-                stopAutomatedTraders();
-                currentUser = null;
-            }
-        } catch (Exception exception) {
-            System.out.println("Failed to clear users: " + exception.getMessage());
         }
     }
 
     private void clearAllOrders() {
         try {
             System.out.print("This will delete ALL orders (history + open). Confirm (yes/no): ");
-            String confirm = scanner.nextLine().trim().toLowerCase();
+            String confirm = readLine().trim().toLowerCase();
             if (!confirm.equals("yes")) {
                 System.out.println("Cancelled.");
                 return;
@@ -638,7 +631,7 @@ public class TerminalMenu {
     private void clearAllTrades() {
         try {
             System.out.print("This will delete ALL trades. Confirm (yes/no): ");
-            String confirm = scanner.nextLine().trim().toLowerCase();
+            String confirm = readLine().trim().toLowerCase();
             if (!confirm.equals("yes")) {
                 System.out.println("Cancelled.");
                 return;
@@ -653,14 +646,14 @@ public class TerminalMenu {
     private void clearAllData() {
         try {
             System.out.print("This will delete EVERYTHING (users, orders, trades). Confirm (yes/no): ");
-            String confirm = scanner.nextLine().trim().toLowerCase();
+            String confirm = readLine().trim().toLowerCase();
             if (!confirm.equals("yes")) {
                 System.out.println("Cancelled.");
                 return;
             }
-            exchange.clearAllData();
-            System.out.println("All data cleared. You will be logged out.");
             stopAutomatedTraders();
+            exchange.clearAllData();
+            System.out.println("All users, orders and trades were deleted. You will be logged out.");
             currentUser = null;
         } catch (Exception exception) {
             System.out.println("Failed to clear all data: " + exception.getMessage());
@@ -668,21 +661,42 @@ public class TerminalMenu {
     }
 
     private String readPasswordHidden() {
+        java.io.Console console = System.console();
+
         if (console == null) {
-            // Fallback for non-interactive environments (e.g., IDE run)
-            System.out.print("(input visible) ");
-            return scanner.nextLine();
+            throw new IllegalStateException(
+                    "Hidden password input is unavailable. Run MatchBook from an interactive terminal."
+            );
         }
-        char[] passwordChars = console.readPassword();
-        if (passwordChars == null) {
+
+        char[] password = console.readPassword();
+        if (password == null) {
+            inputClosed = true;
             return "";
         }
-        return new String(passwordChars);
+
+        try {
+            return new String(password);
+        } finally {
+            java.util.Arrays.fill(password, '\0');
+        }
+    }
+
+    /** Reads one line and lets menus exit cleanly when the terminal sends EOF. */
+    private String readLine() {
+        if (!scanner.hasNextLine()) {
+            inputClosed = true;
+            return "";
+        }
+        return scanner.nextLine();
     }
 
     private int readInt() {
+        String value = readLine().trim();
+        if (inputClosed) {
+            return -1;
+        }
         try {
-            String value = scanner.nextLine().trim();
             return Integer.parseInt(value);
         } catch (NumberFormatException exception) {
             return -1;
