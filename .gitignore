@@ -1,0 +1,14 @@
+# Compiled output
+/out/
+/test-out/
+*.class
+
+# Runtime exports and temporary CSV files
+/data/*.csv
+/data/*.tmp
+
+# IDE and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
